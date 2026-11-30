@@ -595,8 +595,8 @@ export default function HomeScreen({navigation}) {
 
       </ScrollView>
 
-      {/* SmartCare AI floating assistant button */}
-      <TouchableOpacity
+      {/* SmartCare AI floating assistant button - COMMENTED OUT */}
+      {/* <TouchableOpacity
         style={styles.aiFab}
         onPress={() => navigation.navigate('AIAssistant')}
         activeOpacity={0.85}
@@ -607,7 +607,7 @@ export default function HomeScreen({navigation}) {
           <BrainIcon size={27} color="#FFFFFF" />
         </View>
         <Text style={styles.aiFabLabel}>Ask AI</Text>
-      </TouchableOpacity>
+      </TouchableOpacity> */}
 
       {/* Success Modal */}
       <MedicineSuccessModal
@@ -924,30 +924,31 @@ const styles = StyleSheet.create({
   tipLabel: {fontSize: 13, fontWeight: '700', color: '#14A098', marginBottom: 4},
   tipText:  {fontSize: 13, color: '#0F7C7C', lineHeight: 18},
   tipRight: {alignItems: 'center', gap: spacing.xs},
-  aiFab: {
-    position: 'absolute',
-    right: 18,
-    bottom: 20,
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  aiFabCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#14A098',
-    shadowColor: '#14A098',
-    shadowOffset: {width: 0, height: 5},
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 7,
-  },
-  aiFabLabel: {
-    marginTop: 4,
-    color: '#14A098',
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  // AI FAB styles - COMMENTED OUT
+  // aiFab: {
+  //   position: 'absolute',
+  //   right: 18,
+  //   bottom: 20,
+  //   alignItems: 'center',
+  //   zIndex: 10,
+  // },
+  // aiFabCircle: {
+  //   width: 58,
+  //   height: 58,
+  //   borderRadius: 29,
+  //   alignItems: 'center',
+  //   justifyContent: 'center',
+  //   backgroundColor: '#14A098',
+  //   shadowColor: '#14A098',
+  //   shadowOffset: {width: 0, height: 5},
+  //   shadowOpacity: 0.28,
+  //   shadowRadius: 10,
+  //   elevation: 7,
+  // },
+  // aiFabLabel: {
+  //   marginTop: 4,
+  //   color: '#14A098',
+  //   fontSize: 10,
+  //   fontWeight: '700',
+  // },
 });

@@ -18,7 +18,7 @@ import {
 } from '../../API/Api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  SettingsGearIcon, CameraIcon, CalendarIcon, DocumentIcon,
+  SettingsGearIcon, CalendarIcon, DocumentIcon,
   PillIcon, PersonIcon, ArrowRightIcon,
   InvoiceIcon, ArrowBackIcon,
   ScaleIcon, RulerIcon, HospitalBuildingIcon, BellIcon,
@@ -391,10 +391,6 @@ export default function ProfileScreen({navigation}) {
 
   const totalAppointments = appointments.length + appointmentHistory.length;
 
-  const handleAvatarPress = () => {
-    Alert.alert('Change Avatar', 'Avatar selection coming soon!');
-  };
-
   const stats = [
     {num: String(totalAppointments),   label: 'Appointments', Icon: CalendarIcon, color: colors.primary, bg: colors.primaryLight,
      onPress: () => navigation.navigate('Appointments')},
@@ -451,18 +447,11 @@ export default function ProfileScreen({navigation}) {
             </View>
 
             {/* Avatar */}
-            <TouchableOpacity
-              style={styles.avatarWrap}
-              onPress={handleAvatarPress}
-              activeOpacity={0.85}>
+            <View style={styles.avatarWrap}>
               <View style={styles.avatar}>
                 <Text style={styles.avatarInitials}>{initials || 'PP'}</Text>
               </View>
-              {/* Camera badge */}
-              <View style={styles.cameraBadge}>
-                <CameraIcon size={12} color="#fff" />
-              </View>
-            </TouchableOpacity>
+            </View>
 
             {/* Name */}
             <View style={styles.nameContainer}>
@@ -637,19 +626,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0ea5a2',
     letterSpacing: 1,
-  },
-  cameraBadge: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#0ea5a2',
-    borderWidth: 3,
-    borderColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   nameContainer: {

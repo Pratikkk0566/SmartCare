@@ -29,8 +29,8 @@ import InvoiceDetailScreen  from '../screens/Invoices/InvoiceDetailScreen';
 import InvestigationsScreen from '../screens/Investigations/InvestigationsScreen';
 import ProfileScreen        from '../screens/Profile/ProfileScreen';
 
-// Ai Assistant - Full Ai
-import AIAssistantScreen from '../screens/Assistant/AIAssistantScreen';
+// Ai Assistant - Full Ai (COMMENTED OUT)
+// import AIAssistantScreen from '../screens/Assistant/AIAssistantScreen';
 
 // Clinical Notes
 import ClinicalNotesScreen from '../screens/ClinicalNotes/ClinicalNotesScreen';
@@ -179,7 +179,8 @@ export default function AppNavigator() {
         {/* App */}
         <Stack.Screen name="MainTabs"      component={MainTabs} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
-        <Stack.Screen name="AIAssistant"   component={AIAssistantScreen}/>
+        {/* AI Assistant - COMMENTED OUT */}
+        {/* <Stack.Screen name="AIAssistant"   component={AIAssistantScreen}/> */}
 
         {/* Clinical Notes */}
         <Stack.Screen name="ClinicalNotes" component={ClinicalNotesScreen} />

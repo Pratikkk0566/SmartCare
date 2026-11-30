@@ -297,6 +297,7 @@ export default function InvoicesScreen({navigation}) {
       ...inv,
       // Ensure these fields exist for the UI (context shape may lack some)
       ipdAbr:      inv.ipdAbr      || '',
+      consultant:  inv.consultant  || '',
       time:        inv.time        || '',
       invType:     inv.invType     || '',
       referralName: inv.referralName || '',
@@ -531,7 +532,7 @@ export default function InvoicesScreen({navigation}) {
               <View style={styles.invInfo}>
                 <View style={styles.invTopRow}>
                   <Text style={styles.invId} numberOfLines={1}>
-                    {inv.ipdAbr || `#${inv.id}`}
+                    {inv.consultant ? inv.consultant : (inv.invType || 'Consultation')}
                   </Text>
                   {inv.invType ? (
                     <View style={[styles.typeBadge, {backgroundColor: inv.invType === 'IPD' ? '#FEE2E2' : '#DBEAFE'}]}>
