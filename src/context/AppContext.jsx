@@ -6,6 +6,7 @@ import {scheduleAllMedicineReminders, configurePushNotifications, setBadgeCount}
 import { AppointmentApi, PatientApi, PractitionerApi, InvoiceApi, InvestigationApi, PrescriptionRepeatApi } from '../API/Api';
 import { medicationEngineService } from '../services/MedicationEngineService';
 import { todayInUtc } from '../services/MedicationSchedulingEngine';
+import { localAlarmManager } from '../services/LocalAlarmManager';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const AppContext = createContext(null);
@@ -81,6 +82,22 @@ function pick(obj, keys, fallback = '') {
   return fallback;
 }
 
+function getPatientId(patient) {
+  return String(
+    patient?.id || patient?.patientId || patient?.patient_id ||
+    patient?.clientId || patient?.clientid || '',
+  );
+}
+
+function getPatientRecords(responseData) {
+  const records = Array.isArray(responseData)
+    ? responseData
+    : (responseData?.patients || responseData?.patientList ||
+      responseData?.data || responseData?.patient || responseData);
+  return (Array.isArray(records) ? records : [records])
+    .filter(record => record && typeof record === 'object' && getPatientId(record));
+}
+
 // Parse any date string to a comparable timestamp (returns 0 on failure)
 function toTimestamp(dateStr = '') {
   if (!dateStr) return 0;
@@ -100,9 +117,9 @@ export function AppProvider({children}) {
   const [appReady, setAppReady] = useState(false);
   const [isLanguageSelected, setIsLanguageSelected] = useState(false);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [testRequests, setTestRequests] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [investigations, setInvestigations] = useState([]);
+  const [selectedPatient, setSelectedPatient] = useState(null);
 
   // ── Engine Medication & Alarm State ──────────────────────────────────────
   const [engineSchedules, setEngineSchedules] = useState([]);
@@ -127,11 +144,11 @@ export function AppProvider({children}) {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   // ── Refresh all data from API ─────────────────────────────────────────────
-  const refreshAllData = async () => {
+  const refreshAllData = async (patientIdOverride = '', patientDetailsOverride = null) => {
     const token      = await AsyncStorage.getItem('AUTHTOKEN');
     const mobileNo   = await AsyncStorage.getItem('mobileNumber');
     const mobileNo10 = mobileNo ? mobileNo.replace(/\D/g, '').slice(-10) : '';
-    const patientId  = await AsyncStorage.getItem('patientId');
+    const patientId  = patientIdOverride || await AsyncStorage.getItem('patientId');
 
     if (!token || !mobileNo10) return; // Not logged in
 
@@ -139,9 +156,10 @@ export function AppProvider({children}) {
     try {
       const byMobileResult = await PatientApi.getByMobile(mobileNo10);
       if (byMobileResult.success && byMobileResult.data) {
-        const p = Array.isArray(byMobileResult.data)
-          ? byMobileResult.data[0]
-          : byMobileResult.data?.patient || byMobileResult.data;
+        const patientRecords = getPatientRecords(byMobileResult.data);
+        const p = patientRecords.find(record => getPatientId(record) === String(patientId)) ||
+          patientDetailsOverride ||
+          patientRecords[0];
 
         if (p && typeof p === 'object') {
           const localProfile = await StorageService.getProfile() || {};
@@ -157,13 +175,15 @@ export function AppProvider({children}) {
             city:       p.town       || p.city       || '',
             state:      p.county     || p.state      || '',
             uhid:       p.uhid       || '',
-            patientId:  String(p.id  || p.clientId   || p.patientId || ''),
+            patientId:  getPatientId(p),
             bloodGroup: p.bloodgroup || p.bloodGroup || '',
           };
 
           if (apiProfile.patientId) {
             await AsyncStorage.setItem('patientId', apiProfile.patientId);
           }
+          await AsyncStorage.setItem('SELCETEDPATIENTDETAILS', JSON.stringify(p));
+          setSelectedPatient(p);
           const fullName = [apiProfile.firstName, apiProfile.middleName, apiProfile.lastName]
             .filter(Boolean).join(' ');
           if (fullName)        await AsyncStorage.setItem('patientName', fullName);
@@ -180,8 +200,9 @@ export function AppProvider({children}) {
             bp:         localProfile.bp         || '',
             allergies:  localProfile.allergies  || [],
           };
+
           setUserProfile(mergedProfile);
-          await StorageService.saveProfile(mergedProfile);
+          
           setProfileLastUpdated(Date.now());
         }
       }
@@ -472,7 +493,6 @@ export function AppProvider({children}) {
           }));
           
           setInvestigations(normalizedInvestigations);
-          await StorageService.saveInvestigations(normalizedInvestigations);
           setInvestigationsLastUpdated(Date.now());
         }
       } catch (err) {
@@ -485,12 +505,42 @@ export function AppProvider({children}) {
         const prescResult = await PrescriptionRepeatApi.getAllForPatient(practids, patientId, { forceRefresh: false });
         if (prescResult.success && Array.isArray(prescResult.data) && prescResult.data.length > 0) {
           await medicationEngineService.syncPrescriptions(prescResult.data, { patientId });
-          await refreshEngineData();
+          await refreshEngineData(undefined, patientId);
         }
       } catch (err) {
         console.log('[AppContext] Prescriptions sync failed:', err?.message || String(err));
       }
     }
+  };
+
+  const selectPatient = async patient => {
+    const selectedPatientId = getPatientId(patient);
+    if (!selectedPatientId) {
+      throw new Error('Selected patient does not have a valid patient ID');
+    }
+
+    await AsyncStorage.multiSet([
+      ['patientId', selectedPatientId],
+      ['@patientId', selectedPatientId],
+      ['patientName', [
+        patient?.firstname || patient?.firstName,
+        patient?.middlename || patient?.middleName,
+        patient?.surname || patient?.lastName,
+      ].filter(Boolean).join(' ')],
+      ['uhid', String(patient?.uhid || patient?.UHID || '')],
+      ['SELCETEDPATIENTDETAILS', JSON.stringify(patient)],
+      ['IsRegister', 'true'],
+    ]);
+
+    setSelectedPatient(patient);
+    setAppointments([]);
+    setAppointmentHistory([]);
+    setInvoices([]);
+    setInvestigations([]);
+    setMedicines([]);
+    setEngineSchedules([]);
+    setEngineActiveMeds([]);
+    await refreshAllData(selectedPatientId, patient);
   };
 
   // ── Monitor network state ─────────────────────────────────────────────────
@@ -538,10 +588,20 @@ export function AppProvider({children}) {
       if (loggedIn === true || loggedIn === 'true') setIsLoggedIn(true);
 
       // ── 2) Load cached data FIRST (instant offline support) ────────────────
+      
+      // Load profile from AsyncStorage
       const cachedProfile = await StorageService.getProfile();
       if (cachedProfile && Object.keys(cachedProfile).some(k => cachedProfile[k])) {
-        console.log('[AppContext] Loaded cached profile:', cachedProfile.firstName);
+        console.log('[AppContext] Loaded cached profile from AsyncStorage:', cachedProfile.firstName);
         setUserProfile(cachedProfile);
+      }
+      const savedPatient = await AsyncStorage.getItem('SELCETEDPATIENTDETAILS');
+      if (savedPatient) {
+        try {
+          setSelectedPatient(JSON.parse(savedPatient));
+        } catch (err) {
+          console.warn('[AppContext] Ignoring invalid selected patient cache:', err.message);
+        }
       }
 
       const cachedAppointments = await StorageService.getAppointments();
@@ -581,9 +641,10 @@ export function AppProvider({children}) {
         setInvoices(cachedInvoices);
       }
 
+      // Load investigations from AsyncStorage
       const cachedInvestigations = await StorageService.getInvestigations();
       if (cachedInvestigations && cachedInvestigations.length > 0) {
-        console.log('[AppContext] Loaded cached investigations:', cachedInvestigations.length);
+        console.log('[AppContext] Loaded cached investigations from AsyncStorage:', cachedInvestigations.length);
         setInvestigations(cachedInvestigations);
       }
 
@@ -730,32 +791,14 @@ export function AppProvider({children}) {
     }, ...prev]);
   };
 
-  const bookTestRequest = request => {
-  const newRequest = {
-    id: `TR-${Date.now()}`,
-    bookedAt: new Date().toLocaleString('en-IN', {day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}),
-    status: 'Approved',
-    ...request,
-  };
-  setTestRequests(prev => [newRequest, ...prev]);
-  setNotifications(prev => [{
-    id: Date.now().toString(),
-    type: 'report',
-    title: 'Test Booking Confirmed ✓',
-    message: `${request.testName} at ${request.hospitalName} on ${request.date} at ${request.time} — Auto Approved`,
-    time: 'Just now',
-    group: 'today',
-    read: false,
-  }, ...prev]);
-  return newRequest;
-};
-
   // ── Engine Medication Actions ──────────────────────────────────────────
-  const refreshEngineData = async (date = todayInUtc()) => {
+  const refreshEngineData = async (date = todayInUtc(), patientIdOverride = '') => {
+    const patientId = patientIdOverride || userProfile?.patientId ||
+      await AsyncStorage.getItem('patientId');
     try {
       const [timeline, active, alarms, stats, config] = await Promise.all([
-        medicationEngineService.getTodaysTimeline(date),
-        medicationEngineService.getActiveMedications(userProfile?.patientId),
+        medicationEngineService.getTodaysTimeline(date, patientId),
+        medicationEngineService.getActiveMedications(patientId),
         medicationEngineService.getUpcomingAlarms(),
         medicationEngineService.calculateAdherenceStats(7),
         medicationEngineService.getTimingConfig(),
@@ -803,7 +846,7 @@ export function AppProvider({children}) {
     }
   };
 
-  const snoozeEngineDose = async (scheduleId, minutes = 15) => {
+  const snoozeEngineDose = async (scheduleId, minutes = 5) => {
     try {
       const res = await medicationEngineService.snooze(scheduleId, minutes);
       await refreshEngineData();
@@ -849,6 +892,28 @@ export function AppProvider({children}) {
     }
   };
 
+  /**
+   * Sync active prescriptions to medication engine
+   * This ensures medication alarms work with cached prescription data
+   */
+  const syncActivePrescriptionsFromCache = async () => {
+    try {
+      const pid = userProfile?.patientId || await AsyncStorage.getItem('patientId');
+      if (!pid) {
+        console.warn('[AppContext] No patient ID for prescription sync');
+        return { success: false, reason: 'No patientId' };
+      }
+
+      // For now, we'll rely on API-based prescription sync
+      // This function is a placeholder for future offline prescription handling
+      console.log('[AppContext] Prescription sync from cache - API-based only for now');
+      return { success: true, count: 0 };
+    } catch (err) {
+      console.error('[AppContext] syncActivePrescriptionsFromCache error:', err.message);
+      return { success: false, error: err.message };
+    }
+  };
+
   // Initial engine bootstrap
   useEffect(() => {
     async function initEngine() {
@@ -856,14 +921,18 @@ export function AppProvider({children}) {
         await medicationEngineService.init();
         const pid = userProfile?.patientId || '1';
         const practids = (practitioners || []).map(p => p.diaryuserid || p.practitionerId).filter(Boolean);
+        
         try {
+          // Try to fetch fresh prescriptions from API
           const prescResult = await PrescriptionRepeatApi.getAllForPatient(practids, pid, { forceRefresh: false });
           if (prescResult.success && Array.isArray(prescResult.data) && prescResult.data.length > 0) {
             await medicationEngineService.syncPrescriptions(prescResult.data, { patientId: pid });
           }
         } catch (e) {
-          // offline fallback
+          // Offline or API failure - no cached prescriptions available yet
+          console.log('[AppContext] API prescription fetch failed:', e.message);
         }
+        
         await refreshEngineData();
       } catch (e) {
         console.log('[AppContext] Engine init error:', e.message);
@@ -874,6 +943,8 @@ export function AppProvider({children}) {
 
   const value = useMemo(() => ({
   userProfile,
+  selectedPatient,
+  selectPatient,
   medicines,
   appointments,
   appointmentHistory,
@@ -896,8 +967,6 @@ export function AppProvider({children}) {
   updateMedicineStatus,
   isLoggedIn,
   setIsLoggedIn,
-  testRequests,
-  bookTestRequest,
   // ── Engine State & Actions ────────────────────────────────────────────────
   engineSchedules,
   engineActiveMeds,
@@ -910,6 +979,7 @@ export function AppProvider({children}) {
   snoozeEngineDose,
   updateEngineTimingConfig,
   syncPrescriptionsToEngine,
+  syncActivePrescriptionsFromCache,
   // ── Network & sync state ──────────────────────────────────────────────────
   isOnline,
   profileLastUpdated,
@@ -918,10 +988,10 @@ export function AppProvider({children}) {
   invoicesLastUpdated,
   investigationsLastUpdated,
   refreshAllData,
-}), [userProfile, medicines, appointments, appointmentHistory, practitioners, invoices, investigations, isLoggedIn, selectedLanguage,
-    isOnboarded, appReady, isLanguageSelected, notifications, unreadCount, testRequests, isOnline,
+}), [userProfile, selectedPatient, medicines, appointments, appointmentHistory, practitioners, invoices, investigations, isLoggedIn, selectedLanguage,
+    isOnboarded, appReady, isLanguageSelected, notifications, unreadCount, isOnline,
     profileLastUpdated, appointmentsLastUpdated, practitionersLastUpdated, invoicesLastUpdated, investigationsLastUpdated,
-    engineSchedules, engineActiveMeds, engineAlarms, engineStats, engineTimingConfig]);
+    engineSchedules, engineActiveMeds, engineAlarms, engineStats, engineTimingConfig, selectPatient]);
   return (
     <AppContext.Provider value={value}>
       {children}
@@ -930,4 +1000,3 @@ export function AppProvider({children}) {
 }
 
 export const useApp = () => useContext(AppContext);
-

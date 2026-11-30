@@ -13,6 +13,7 @@ import WaterGlassIllustration from '../../assets/illustrations/WaterGlassIllustr
 import StatusChip from '../../components/common/StatusChip';
 import SkeletonLoader from '../../components/common/SkeletonLoader';
 import TealWaveHeader from '../../components/common/TealWaveHeader';
+import MedicineSuccessModal from '../../components/common/MedicineSuccessModal';
 
 const PERIOD_ICONS  = {morning: SunriseIcon, afternoon: SunIcon, night: MoonIcon};
 const PERIOD_COLORS = {
@@ -24,7 +25,7 @@ const PERIOD_COLORS = {
 const quickActions = [
   {label: 'Book Appointment', Icon: CalendarIcon, color: '#8B5CF6', bg: '#F3F0FF', nav: 'Appointments'},
   {label: 'Prescription',     Icon: PillIcon,       color: '#F59E0B', bg: '#FEF3C7', nav: 'Prescriptions'},
-  {label: 'Clinical Notes',   Icon: ClipboardIcon,  color: '#3B82F6', bg: '#EFF6FF', nav: 'ClinicalNotes'},
+  {label: 'Medicine Schedule',Icon: ClockIcon,      color: '#3B82F6', bg: '#EFF6FF', nav: 'MedicineSchedule'},
   {label: 'Investigations',   Icon: FlaskIcon,      color: '#EF4444', bg: '#FEF2F2', nav: 'Investigations'},
 ];
 
@@ -43,6 +44,14 @@ export default function HomeScreen({navigation}) {
   } = useApp();
   // Appointments arrive asynchronously; show skeleton until first data lands
   const [apptReady, setApptReady] = React.useState(false);
+  
+  // Success modal state
+  const [successModal, setSuccessModal] = React.useState({
+    visible: false,
+    medicineName: '',
+    dose: '',
+    time: '',
+  });
   
   React.useEffect(() => {
     if (appointments.length > 0) setApptReady(true);
@@ -345,32 +354,42 @@ export default function HomeScreen({navigation}) {
                           {meds.map((item, medIdx) => {
                             const globalIndex = `${periodIndex}-${subGroupName}-${medIdx}`;
                             const isMedExpanded = expandedMedIndex === globalIndex;
+                            // Auto-expand if medicine is ready to take (not locked and not taken)
+                            const shouldAutoExpand = !item.isLocked && item.status !== 'taken';
+                            const showExpanded = shouldAutoExpand || isMedExpanded;
                             
                             return (
                               <View key={globalIndex}>
                                 <TouchableOpacity
-                                  style={[styles.medRowCompact, isMedExpanded && styles.medRowExpanded]}
-                                  onPress={() => setExpandedMedIndex(isMedExpanded ? null : globalIndex)}
-                                  activeOpacity={0.8}>
+                                  style={[styles.medRowCompact, showExpanded && styles.medRowExpanded]}
+                                  onPress={() => {
+                                    // Only allow toggle if medicine is locked or already taken
+                                    if (item.isLocked || item.status === 'taken') {
+                                      setExpandedMedIndex(isMedExpanded ? null : globalIndex);
+                                    }
+                                  }}
+                                  activeOpacity={0.8}
+                                  disabled={shouldAutoExpand}>
                                   <View style={styles.medInfoCompact}>
                                     <Text style={styles.medNameCompact}>
                                       <Text style={styles.medNameHighlight}>{item.medicine}</Text>
-                                      {' · '}{item.dose}
                                     </Text>
                                     {item.time && <Text style={styles.medTimeSmall}>⏰ {item.time}</Text>}
                                   </View>
                                   <StatusChip status={item.status} size="xs" />
-                                  <ChevronDownIcon 
-                                    size={16} 
-                                    color={colors.textMuted} 
-                                    style={{
-                                      transform: [{ rotate: isMedExpanded ? '180deg' : '0deg' }]
-                                    }}
-                                  />
+                                  {(item.isLocked || item.status === 'taken') && (
+                                    <ChevronDownIcon 
+                                      size={16} 
+                                      color={colors.textMuted} 
+                                      style={{
+                                        transform: [{ rotate: showExpanded ? '180deg' : '0deg' }]
+                                      }}
+                                    />
+                                  )}
                                 </TouchableOpacity>
 
                                 {/* Expanded Actions */}
-                                {isMedExpanded && (
+                                {showExpanded && (
                                   <View style={styles.medActionsCompact}>
                                     {item.isLocked ? (
                                       <TouchableOpacity
@@ -427,16 +446,27 @@ export default function HomeScreen({navigation}) {
                                         <TouchableOpacity
                                           style={[styles.medActionBtn, styles.medActionPrimary]}
                                           onPress={async () => {
+                                            // Close card and show modal immediately
+                                            setExpandedMedIndex(null);
+                                            setSuccessModal({
+                                              visible: true,
+                                              medicineName: item.medicine,
+                                              dose: item.dose,
+                                              time: item.time,
+                                            });
+                                            
                                             try {
                                               if (item.isEngineDose) {
-                                                await markEngineDoseTaken(item.id);
-                                              } else {
-                                                Alert.alert('Taken', `${item.medicine} marked as taken`);
+                                                // Update backend in background (don't wait)
+                                                markEngineDoseTaken(item.id).then(() => {
+                                                  refreshEngineData();
+                                                });
                                               }
                                             } catch (e) {
                                               console.log('[HomeScreen] take dose error:', e.message);
+                                              Alert.alert('Error', 'Failed to record dose. Please try again.');
+                                              await refreshEngineData(); // Revert on error
                                             }
-                                            setExpandedMedIndex(null);
                                           }}
                                           activeOpacity={0.8}>
                                           <CheckIcon size={18} color="#fff" />
@@ -447,16 +477,22 @@ export default function HomeScreen({navigation}) {
                                           <TouchableOpacity
                                             style={[styles.medActionBtnSmall, styles.medActionSecondary, {flex: 1}]}
                                             onPress={async () => {
+                                              // Close card immediately
+                                              setExpandedMedIndex(null);
+                                              
                                               try {
                                                 if (item.isEngineDose) {
-                                                  await snoozeEngineDose(item.id, 15);
+                                                  // Update backend in background
+                                                  snoozeEngineDose(item.id, 15).then(() => {
+                                                    refreshEngineData();
+                                                  });
                                                 } else {
                                                   Alert.alert('Snoozed', `${item.medicine} reminder snoozed for 15 mins`);
                                                 }
                                               } catch (e) {
                                                 console.log('[HomeScreen] snooze error:', e.message);
+                                                await refreshEngineData(); // Revert on error
                                               }
-                                              setExpandedMedIndex(null);
                                             }}
                                             activeOpacity={0.8}>
                                             <ClockIcon size={16} color={colors.primary} />
@@ -466,16 +502,22 @@ export default function HomeScreen({navigation}) {
                                           <TouchableOpacity
                                             style={[styles.medActionBtnSmall, styles.medActionSecondary, {flex: 1}]}
                                             onPress={async () => {
+                                              // Close card immediately
+                                              setExpandedMedIndex(null);
+                                              
                                               try {
                                                 if (item.isEngineDose) {
-                                                  await markEngineDoseSkipped(item.id, 'Skipped from dashboard');
+                                                  // Update backend in background
+                                                  markEngineDoseSkipped(item.id, 'Skipped from dashboard').then(() => {
+                                                    refreshEngineData();
+                                                  });
                                                 } else {
                                                   Alert.alert('Skipped', `${item.medicine} skipped`);
                                                 }
                                               } catch (e) {
                                                 console.log('[HomeScreen] skip error:', e.message);
+                                                await refreshEngineData(); // Revert on error
                                               }
-                                              setExpandedMedIndex(null);
                                             }}
                                             activeOpacity={0.8}>
                                             <XIcon size={16} color={colors.error} />
@@ -516,7 +558,7 @@ export default function HomeScreen({navigation}) {
             <Text style={styles.apptLabel}>Upcoming Appointment</Text>
             {appointments[0] ? (
               <>
-                <Text style={styles.apptTitle}>{appointments[0].type}</Text>
+                <Text style={styles.apptTitle}>{appointments[0].doctorName || appointments[0].doctor || appointments[0].type}</Text>
                 <View style={styles.apptRow}>
                   <CalendarIcon size={14} color={colors.textSecondary} />
                   <Text style={styles.apptMeta}>{appointments[0].date} • {appointments[0].time}</Text>
@@ -553,8 +595,8 @@ export default function HomeScreen({navigation}) {
 
       </ScrollView>
 
-      {/* SmartCare AI floating assistant button */}
-      <TouchableOpacity
+      {/* SmartCare AI floating assistant button - COMMENTED OUT */}
+      {/* <TouchableOpacity
         style={styles.aiFab}
         onPress={() => navigation.navigate('AIAssistant')}
         activeOpacity={0.85}
@@ -565,7 +607,16 @@ export default function HomeScreen({navigation}) {
           <BrainIcon size={27} color="#FFFFFF" />
         </View>
         <Text style={styles.aiFabLabel}>Ask AI</Text>
-      </TouchableOpacity>
+      </TouchableOpacity> */}
+
+      {/* Success Modal */}
+      <MedicineSuccessModal
+        visible={successModal.visible}
+        medicineName={successModal.medicineName}
+        dose={successModal.dose}
+        time={successModal.time}
+        onClose={() => setSuccessModal({ visible: false, medicineName: '', dose: '', time: '' })}
+      />
     </View>
   );
 }
@@ -873,30 +924,31 @@ const styles = StyleSheet.create({
   tipLabel: {fontSize: 13, fontWeight: '700', color: '#14A098', marginBottom: 4},
   tipText:  {fontSize: 13, color: '#0F7C7C', lineHeight: 18},
   tipRight: {alignItems: 'center', gap: spacing.xs},
-  aiFab: {
-    position: 'absolute',
-    right: 18,
-    bottom: 20,
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  aiFabCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#14A098',
-    shadowColor: '#14A098',
-    shadowOffset: {width: 0, height: 5},
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 7,
-  },
-  aiFabLabel: {
-    marginTop: 4,
-    color: '#14A098',
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  // AI FAB styles - COMMENTED OUT
+  // aiFab: {
+  //   position: 'absolute',
+  //   right: 18,
+  //   bottom: 20,
+  //   alignItems: 'center',
+  //   zIndex: 10,
+  // },
+  // aiFabCircle: {
+  //   width: 58,
+  //   height: 58,
+  //   borderRadius: 29,
+  //   alignItems: 'center',
+  //   justifyContent: 'center',
+  //   backgroundColor: '#14A098',
+  //   shadowColor: '#14A098',
+  //   shadowOffset: {width: 0, height: 5},
+  //   shadowOpacity: 0.28,
+  //   shadowRadius: 10,
+  //   elevation: 7,
+  // },
+  // aiFabLabel: {
+  //   marginTop: 4,
+  //   color: '#14A098',
+  //   fontSize: 10,
+  //   fontWeight: '700',
+  // },
 });

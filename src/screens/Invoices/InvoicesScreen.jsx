@@ -260,7 +260,8 @@ function mapInvoice(inv) {
   const referralName = inv.refral_name && inv.refral_name !== '0' ? inv.refral_name : '';
 
   return {
-    id:          String(inv.location_Wise_Invoice_no || inv.invoice_id || ''),
+    id:          String(inv.invoice_id || inv.id || inv.location_Wise_Invoice_no || ''),
+    invoiceNo:   String(inv.location_Wise_Invoice_no || inv.invoice_sequence_number || inv.invoice_no || inv.invoice_id || ''),
     ipdAbr:      inv.ipdAbirvationId || '',             // e.g. "SCD/IP/25/0305"
     date:        displayDate,
     time:        displayTime,
@@ -296,6 +297,7 @@ export default function InvoicesScreen({navigation}) {
       ...inv,
       // Ensure these fields exist for the UI (context shape may lack some)
       ipdAbr:      inv.ipdAbr      || '',
+      consultant:  inv.consultant  || '',
       time:        inv.time        || '',
       invType:     inv.invType     || '',
       referralName: inv.referralName || '',
@@ -530,7 +532,7 @@ export default function InvoicesScreen({navigation}) {
               <View style={styles.invInfo}>
                 <View style={styles.invTopRow}>
                   <Text style={styles.invId} numberOfLines={1}>
-                    {inv.ipdAbr || `#${inv.id}`}
+                    {inv.consultant ? inv.consultant : (inv.invType || 'Consultation')}
                   </Text>
                   {inv.invType ? (
                     <View style={[styles.typeBadge, {backgroundColor: inv.invType === 'IPD' ? '#FEE2E2' : '#DBEAFE'}]}>
